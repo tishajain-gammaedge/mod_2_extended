@@ -120,3 +120,23 @@ SELECT
 FROM fact_sales;
 \s
 \s ~/psql_history.txt
+SELECT
+    SUM(sales_amount) AS total_revenue
+FROM fact_sales;
+SELECT
+    p.product_name,
+    SUM(f.sales_amount) AS total_revenue
+FROM fact_sales f
+JOIN dim_product p
+    ON f.product_key = p.product_key
+GROUP BY p.product_name
+ORDER BY total_revenue DESC;
+SELECT
+    p.category,
+    SUM(f.sales_amount) AS total_revenue
+FROM fact_sales f
+JOIN dim_product p
+    ON f.product_key = p.product_key
+GROUP BY p.category
+ORDER BY total_revenue DESC;
+\s ~/psql_history.txt
