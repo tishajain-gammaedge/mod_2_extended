@@ -1,0 +1,122 @@
+\q
+ALTER USER MAPPING FOR postgres
+SERVER ecommerce_oltp_server
+OPTIONS (
+    SET password 'password'
+);
+IMPORT FOREIGN SCHEMA public
+LIMIT TO (
+    customers,
+    products,
+    orders,
+    order_items,
+    payments
+)
+FROM SERVER ecommerce_oltp_server
+INTO oltp_source;
+\dt oltp_source.*
+SELECT * FROM oltp_source.customers;
+\det oltp_source.*
+INSERT INTO dim_customer (
+    customer_id,
+    customer_name,
+    email,
+    city,
+    state,
+    registration_date
+)
+SELECT
+    customer_id,
+    customer_name,
+    email,
+    city,
+    state,
+    registration_date
+FROM oltp_source.customers;
+SELECT * FROM dim_customer;
+SELECT
+    customer_key,
+    customer_id,
+    customer_name,
+    city
+FROM dim_customer
+ORDER BY customer_key;
+INSERT INTO dim_product (
+    product_id,
+    product_name,
+    category,
+    brand
+)
+SELECT
+    product_id,
+    product_name,
+    category,
+    brand
+FROM oltp_source.products;
+SELECT * FROM dim_product
+ORDER BY product_key;
+INSERT INTO dim_date (
+    date_key,
+    full_date,
+    day,
+    month,
+    month_number,
+    quarter,
+    year,
+    day_of_week
+)
+SELECT
+    TO_CHAR(d, 'YYYYMMDD')::INT,
+    d::DATE,
+    EXTRACT(DAY FROM d)::INT,
+    TO_CHAR(d, 'FMMonth'),
+    EXTRACT(MONTH FROM d)::INT,
+    EXTRACT(QUARTER FROM d)::INT,
+    EXTRACT(YEAR FROM d)::INT,
+    TO_CHAR(d, 'FMDay')
+FROM generate_series(
+    (SELECT MIN(order_date)::DATE FROM oltp_source.orders),
+    (SELECT MAX(order_date)::DATE FROM oltp_source.orders),
+    INTERVAL '1 day'
+) AS dates(d);
+SELECT *
+FROM dim_date
+ORDER BY full_date;
+INSERT INTO fact_sales (
+    customer_key,
+    product_key,
+    date_key,
+    order_id,
+    quantity,
+    unit_price,
+    discount,
+    sales_amount
+)
+SELECT
+    dc.customer_key,
+    dp.product_key,
+    dd.date_key,
+    o.order_id,
+    oi.quantity,
+    oi.unit_price,
+    oi.discount,
+    (oi.quantity * oi.unit_price) - oi.discount
+FROM oltp_source.order_items oi
+JOIN oltp_source.orders o
+    ON oi.order_id = o.order_id
+JOIN dim_customer dc
+    ON dc.customer_id = o.customer_id
+JOIN dim_product dp
+    ON dp.product_id = oi.product_id
+JOIN dim_date dd
+    ON dd.full_date = o.order_date::DATE
+WHERE o.order_status = 'completed';
+SELECT *
+FROM fact_sales
+ORDER BY sales_key;
+SELECT
+    COUNT(*) AS total_records,
+    SUM(sales_amount) AS total_revenue
+FROM fact_sales;
+\s
+\s ~/psql_history.txt
